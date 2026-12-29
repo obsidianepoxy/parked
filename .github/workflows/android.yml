@@ -21,6 +21,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
       - run: gradle assembleRelease --no-daemon --stacktrace
 
+      - name: check the signature
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
       - name: name the apk
         if: github.ref == 'refs/heads/main'
         run: cp app/build/outputs/apk/release/app-release.apk parked-1.1.apk
