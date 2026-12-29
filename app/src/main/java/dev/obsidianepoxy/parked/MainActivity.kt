@@ -85,7 +85,7 @@ private fun fixOf(location: Location): Fix = Fix(
 private fun better(prev: Fix?, next: Fix): Boolean {
     if (prev == null) return true
     val age = next.at - prev.at
-    if (age > 30_000) return true
+    if (age > 20_000) return true
     if (next.gps && !prev.gps) return true
     if (!next.gps && prev.gps) return false
     return next.accuracy <= prev.accuracy + 8f
@@ -102,6 +102,8 @@ fun ParkedScreen() {
     var compassOk by remember { mutableStateOf(true) }
     var compassCalibrated by remember { mutableStateOf(true) }
     var hasPermission by remember { mutableStateOf(granted(context)) }
+    var calibrating by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
 
     val ask = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -140,9 +142,13 @@ fun ParkedScreen() {
         var started = false
         if (hasPermission) {
             try {
-                // GPS only: a network fix can be a kilometre out and would poison the spot
+                // GPS first; the network provider only fills in while GPS has no fix (indoors)
                 if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                     lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
+                    started = true
+                }
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000L, 0f, listener)
                     started = true
                 }
                 // a recent last-known fix, so the screen is not empty while GPS warms up
@@ -174,7 +180,6 @@ fun ParkedScreen() {
 
     val now = here
     val parked = spot
-    val goodFix = now != null && now.accuracy <= 40f
 
     Box(
         modifier = Modifier
@@ -192,6 +197,36 @@ fun ParkedScreen() {
             Spacer(Modifier.height(28.dp))
 
             when {
+                calibrating -> {
+                    Text(
+                        "CALIBRATE THE COMPASS",
+                        color = ACCENT,
+                        fontSize = 12.sp,
+                        letterSpacing = 2.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "Hold the phone in front of you and trace a figure 8 in the air — three times, slowly. Keep it away from metal and magnets.",
+                        color = DIM,
+                        textAlign = TextAlign.Center,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        if (compassCalibrated) "the compass is accurate now" else "still calibrating…",
+                        color = if (compassCalibrated) ACCENT else DIM,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(22.dp))
+                    Button(
+                        onClick = { calibrating = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = ACCENT, contentColor = BG),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("done") }
+                }
+
                 !hasPermission -> {
                     Text(
                         "Parked needs your location to remember where you left the car. Nothing leaves the phone.",
@@ -226,29 +261,33 @@ fun ParkedScreen() {
                     Spacer(Modifier.height(24.dp))
                     Button(
                         onClick = {
-                            now?.let {
-                                store.save(it.lat, it.lon)
+                            val fix = here
+                            if (fix != null) {
+                                store.save(fix.lat, fix.lon)
                                 spot = store.load()
+                                note = ""
+                            } else {
+                                note = "no location yet — step outside and give it a moment"
                             }
                         },
-                        enabled = goodFix,
                         colors = ButtonDefaults.buttonColors(containerColor = ACCENT, contentColor = BG),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.height(56.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
                     ) {
-                        Text(
-                            when {
-                                now == null -> "waiting for a GPS fix…"
-                                !goodFix -> "waiting for a better fix (±${now.accuracy.roundToInt()} m)"
-                                else -> "I parked here"
-                            },
-                            fontSize = 16.sp
-                        )
+                        Text("I parked here", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (now != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("±${now.accuracy.roundToInt()} m", color = DIM, fontSize = 12.sp)
-                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        when {
+                            note.isNotEmpty() -> note
+                            now == null -> "finding you…"
+                            else -> "±${now.accuracy.roundToInt()} m · " + (if (now.gps) "GPS" else "network")
+                        },
+                        color = DIM,
+                        fontSize = 13.sp
+                    )
                 }
 
                 else -> {
@@ -299,28 +338,38 @@ fun ParkedScreen() {
                     if (!compassOk) {
                         Spacer(Modifier.height(6.dp))
                         Text("no compass on this phone — the arrow will not turn", color = DIM, fontSize = 12.sp)
-                    } else if (!compassCalibrated) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("wave the phone in a figure 8 to calibrate the compass", color = DIM, fontSize = 12.sp)
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(onClick = { calibrating = true }) {
+                            Text(
+                                if (compassCalibrated) "calibrate compass" else "compass needs calibrating",
+                                color = ACCENT,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(16.dp))
 
                     Button(
                         onClick = {
-                            now?.let {
-                                store.save(it.lat, it.lon)
+                            val fix = here
+                            if (fix != null) {
+                                store.save(fix.lat, fix.lon)
                                 spot = store.load()
+                            } else {
+                                note = "no location yet — step outside and give it a moment"
                             }
                         },
-                        enabled = goodFix,
                         colors = ButtonDefaults.buttonColors(containerColor = CARD, contentColor = INK),
-                        shape = RoundedCornerShape(14.dp)
-                    ) { Text(if (goodFix) "parked somewhere else" else "waiting for a better fix…") }
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("parked somewhere else") }
 
                     TextButton(onClick = {
                         store.clear()
                         spot = null
+                        note = ""
                     }) { Text("I'm driving away — clear", color = DIM) }
                 }
             }

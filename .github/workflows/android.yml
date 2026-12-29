@@ -28,24 +28,23 @@ jobs:
 
       - name: name the apk
         if: github.ref == 'refs/heads/main'
-        run: cp app/build/outputs/apk/release/app-release.apk parked-1.2.apk
+        run: cp app/build/outputs/apk/release/app-release.apk parked-1.3.apk
 
       - name: publish the apk
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: parked v1.2.0
+          tag_name: v1.3.0
+          name: parked v1.3.0
           body: |
-            **parked 1.2** — signed release build.
+            **parked 1.3** — signed release build.
 
-            - the spot now comes from the GPS fix only, and a noisy reading is ignored — the distance is right
-            - the arrow turns with the phone whichever way you hold it (flat or upright)
-            - the accuracy is shown (± m) and the button waits for a good fix
-            - the spot is stored at full precision
+            - the "I parked here" button is always there and always tappable
+            - a compass calibration button, with the figure-8 instructions
+            - GPS preferred, network fills in while GPS has no fix (indoors) — the accuracy is shown
 
-            Install: download `parked-1.2.apk`, allow installing from this source, open it, allow location.
+            Install: download `parked-1.3.apk`, allow installing from this source, open it, allow location.
           files: |
-            parked-1.2.apk
+            parked-1.3.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
