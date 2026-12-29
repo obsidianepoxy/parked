@@ -3,10 +3,6 @@ package dev.obsidianepoxy.parked
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -48,9 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
-import kotlin.math.roundToInt
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,11 +61,35 @@ private val INK = Color(0xFFE8EEF7)
 private val DIM = Color(0xFF8A97AB)
 private val ACCENT = Color(0xFF7FE3FF)
 
+/** one position reading, with what we know about how good it is */
+private data class Fix(val lat: Double, val lon: Double, val accuracy: Float, val at: Long, val gps: Boolean)
+
 private fun granted(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
+
+private fun fixOf(location: Location): Fix = Fix(
+    lat = location.latitude,
+    lon = location.longitude,
+    accuracy = if (location.hasAccuracy()) location.accuracy else 999f,
+    at = location.time,
+    gps = location.provider == LocationManager.GPS_PROVIDER
+)
+
+/**
+ * Keep the reading that is actually better: a GPS fix beats a network one, a newer
+ * fix beats an old one, and a much noisier fix is ignored.
+ */
+private fun better(prev: Fix?, next: Fix): Boolean {
+    if (prev == null) return true
+    val age = next.at - prev.at
+    if (age > 30_000) return true
+    if (next.gps && !prev.gps) return true
+    if (!next.gps && prev.gps) return false
+    return next.accuracy <= prev.accuracy + 8f
+}
 
 @Composable
 fun ParkedScreen() {
@@ -77,8 +97,10 @@ fun ParkedScreen() {
     val store = remember { ParkedStore(context) }
 
     var spot by remember { mutableStateOf(store.load()) }
-    var here by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var here by remember { mutableStateOf<Fix?>(null) }
     var heading by remember { mutableStateOf(0f) }
+    var compassOk by remember { mutableStateOf(true) }
+    var compassCalibrated by remember { mutableStateOf(true) }
     var hasPermission by remember { mutableStateOf(granted(context)) }
 
     val ask = rememberLauncherForActivityResult(
@@ -104,10 +126,13 @@ fun ParkedScreen() {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                here = location.latitude to location.longitude
+                val fix = fixOf(location)
+                if (better(here, fix)) here = fix
             }
+
             @Deprecated("Deprecated in Java")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
         }
@@ -115,16 +140,17 @@ fun ParkedScreen() {
         var started = false
         if (hasPermission) {
             try {
+                // GPS only: a network fix can be a kilometre out and would poison the spot
                 if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, listener)
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
                     started = true
                 }
-                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, listener)
-                    started = true
-                }
-                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let {
-                    here = it.latitude to it.longitude
+                // a recent last-known fix, so the screen is not empty while GPS warms up
+                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { loc ->
+                    if (System.currentTimeMillis() - loc.time < 120_000) {
+                        val fix = fixOf(loc)
+                        if (better(here, fix)) here = fix
+                    }
                 }
             } catch (e: SecurityException) {
                 // permission was taken away between the check and here
@@ -135,32 +161,20 @@ fun ParkedScreen() {
         onDispose { if (started) lm.removeUpdates(listener) }
     }
 
-    // which way is north
+    // which way is the phone pointing
     DisposableEffect(Unit) {
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val rotation = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                if (event.values.size < 3) return
-                try {
-                    val r = FloatArray(9)
-                    val o = FloatArray(3)
-                    SensorManager.getRotationMatrixFromVector(r, event.values)
-                    SensorManager.getOrientation(r, o)
-                    heading = ((Math.toDegrees(o[0].toDouble()) + 360.0) % 360.0).toFloat()
-                } catch (e: Exception) {
-                    // a bad sensor reading should never take the screen down
-                }
-            }
-
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-        }
-        if (rotation != null) sm.registerListener(listener, rotation, SensorManager.SENSOR_DELAY_UI)
-        onDispose { sm.unregisterListener(listener) }
+        val compass = Compass(
+            context,
+            onHeading = { heading = it },
+            onAccuracy = { ok -> compassCalibrated = ok }
+        )
+        compassOk = compass.start()
+        onDispose { compass.stop() }
     }
 
     val now = here
     val parked = spot
+    val goodFix = now != null && now.accuracy <= 40f
 
     Box(
         modifier = Modifier
@@ -213,24 +227,35 @@ fun ParkedScreen() {
                     Button(
                         onClick = {
                             now?.let {
-                                store.save(it.first, it.second)
+                                store.save(it.lat, it.lon)
                                 spot = store.load()
                             }
                         },
-                        enabled = now != null,
+                        enabled = goodFix,
                         colors = ButtonDefaults.buttonColors(containerColor = ACCENT, contentColor = BG),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.height(56.dp)
                     ) {
-                        Text(if (now == null) "waiting for a fix…" else "I parked here", fontSize = 16.sp)
+                        Text(
+                            when {
+                                now == null -> "waiting for a GPS fix…"
+                                !goodFix -> "waiting for a better fix (±${now.accuracy.roundToInt()} m)"
+                                else -> "I parked here"
+                            },
+                            fontSize = 16.sp
+                        )
+                    }
+                    if (now != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("±${now.accuracy.roundToInt()} m", color = DIM, fontSize = 12.sp)
                     }
                 }
 
                 else -> {
                     val dist = if (now != null)
-                        Geo.distance(now.first, now.second, parked.lat, parked.lon) else null
+                        Geo.distance(now.lat, now.lon, parked.lat, parked.lon) else null
                     val toCar = if (now != null)
-                        Geo.bearing(now.first, now.second, parked.lat, parked.lon) else 0.0
+                        Geo.bearing(now.lat, now.lon, parked.lat, parked.lon) else 0.0
 
                     Box(
                         modifier = Modifier
@@ -262,23 +287,36 @@ fun ParkedScreen() {
 
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "parked at " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(parked.at)),
+                        buildString {
+                            append("parked at ")
+                            append(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(parked.at)))
+                            if (now != null) append("  ·  ±${now.accuracy.roundToInt()} m")
+                        },
                         color = DIM,
                         fontSize = 14.sp
                     )
+
+                    if (!compassOk) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("no compass on this phone — the arrow will not turn", color = DIM, fontSize = 12.sp)
+                    } else if (!compassCalibrated) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("wave the phone in a figure 8 to calibrate the compass", color = DIM, fontSize = 12.sp)
+                    }
 
                     Spacer(Modifier.height(26.dp))
 
                     Button(
                         onClick = {
                             now?.let {
-                                store.save(it.first, it.second)
+                                store.save(it.lat, it.lon)
                                 spot = store.load()
                             }
                         },
+                        enabled = goodFix,
                         colors = ButtonDefaults.buttonColors(containerColor = CARD, contentColor = INK),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text("parked somewhere else") }
+                    ) { Text(if (goodFix) "parked somewhere else" else "waiting for a better fix…") }
 
                     TextButton(onClick = {
                         store.clear()

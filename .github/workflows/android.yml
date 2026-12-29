@@ -28,24 +28,24 @@ jobs:
 
       - name: name the apk
         if: github.ref == 'refs/heads/main'
-        run: cp app/build/outputs/apk/release/app-release.apk parked-1.1.apk
+        run: cp app/build/outputs/apk/release/app-release.apk parked-1.2.apk
 
       - name: publish the apk
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: parked v1.1.0
+          tag_name: v1.2.0
+          name: parked v1.2.0
           body: |
-            **parked 1.1** — signed release build.
+            **parked 1.2** — signed release build.
 
-            - fixed the crash on launch (the permission request is now made after the first frame)
-            - signed with the project keystore, so updates install over the old one
-            - an icon
-            - location and compass errors can no longer take the app down
+            - the spot now comes from the GPS fix only, and a noisy reading is ignored — the distance is right
+            - the arrow turns with the phone whichever way you hold it (flat or upright)
+            - the accuracy is shown (± m) and the button waits for a good fix
+            - the spot is stored at full precision
 
-            Install: download `parked-1.1.apk`, allow installing from this source, open it, allow location.
+            Install: download `parked-1.2.apk`, allow installing from this source, open it, allow location.
           files: |
-            parked-1.1.apk
+            parked-1.2.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
