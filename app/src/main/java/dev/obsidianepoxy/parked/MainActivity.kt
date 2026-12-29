@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +80,6 @@ fun ParkedScreen() {
     var here by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var heading by remember { mutableStateOf(0f) }
     var hasPermission by remember { mutableStateOf(granted(context)) }
-    var asked by remember { mutableStateOf(false) }
 
     val ask = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -87,15 +87,16 @@ fun ParkedScreen() {
         hasPermission = result.values.any { it } || granted(context)
     }
 
-    // ask once, on first frame
-    if (!hasPermission && !asked) {
-        asked = true
-        ask.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
+    // ask once, after the first frame — never during composition
+    LaunchedEffect(Unit) {
+        if (!granted(context)) {
+            ask.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
             )
-        )
+        }
     }
 
     // where am I
@@ -127,6 +128,8 @@ fun ParkedScreen() {
                 }
             } catch (e: SecurityException) {
                 // permission was taken away between the check and here
+            } catch (e: Exception) {
+                // a provider that refuses is not a reason to crash
             }
         }
         onDispose { if (started) lm.removeUpdates(listener) }
@@ -138,11 +141,16 @@ fun ParkedScreen() {
         val rotation = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                val r = FloatArray(9)
-                val o = FloatArray(3)
-                SensorManager.getRotationMatrixFromVector(r, event.values)
-                SensorManager.getOrientation(r, o)
-                heading = ((Math.toDegrees(o[0].toDouble()) + 360.0) % 360.0).toFloat()
+                if (event.values.size < 3) return
+                try {
+                    val r = FloatArray(9)
+                    val o = FloatArray(3)
+                    SensorManager.getRotationMatrixFromVector(r, event.values)
+                    SensorManager.getOrientation(r, o)
+                    heading = ((Math.toDegrees(o[0].toDouble()) + 360.0) % 360.0).toFloat()
+                } catch (e: Exception) {
+                    // a bad sensor reading should never take the screen down
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

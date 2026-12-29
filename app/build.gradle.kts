@@ -11,13 +11,23 @@ android {
         applicationId = "dev.obsidianepoxy.parked"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore/parked.jks")
+            storePassword = "parked2026"
+            keyAlias = "parked"
+            keyPassword = "parked2026"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
