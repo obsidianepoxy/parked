@@ -27,13 +27,28 @@ app/src/main/java/dev/obsidianepoxy/parked/
 - **State** is three `mutableStateOf` values in the composable — a ViewModel would be ceremony for
   one screen, so there isn't one.
 
+## Download
+
+**v1.1** — https://github.com/obsidianepoxy/parked/releases/latest
+
+`parked-1.1.apk` is a signed release build (5.9 MB). Allow "install from this source" when the
+phone asks. The keystore is `keystore/parked.jks` in this repo (password `parked2026`, alias
+`parked`) — that is what makes the next build install over this one.
+
 ## Build
 
 ```
+gradle assembleRelease      # signed with keystore/parked.jks
 gradle assembleDebug
 ```
 
-Needs JDK 17 and the Android SDK (compileSdk 34). The APK lands in `app/build/outputs/apk/debug/`.
+Needs JDK 17 and the Android SDK (compileSdk 34). CI builds the release, runs
+`apksigner verify --print-certs`, and publishes the APK on every push to `main`.
+
+## The icon
+
+`res/drawable/ic_launcher_foreground.xml` is the same cyan arrow the app draws, on
+`#0E1116`, as an adaptive icon.
 
 ## What's next
 
