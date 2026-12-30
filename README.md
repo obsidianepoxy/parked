@@ -2,6 +2,17 @@
 
 Remember where you left the car. One button, an arrow, a distance — and nothing leaves the phone.
 
+> ## ⚠️ A casual experiment, not a tool to depend on
+>
+> **Do not expect accuracy.** A phone's GPS is good to a few metres on a good day and much worse
+> indoors, between buildings or under trees; the compass drifts near metal and cars. The number and
+> the arrow are a rough hint, nothing more.
+>
+> **It will not be maintained much.** This was built for fun and will get the odd fix at best —
+> no roadmap, no support, no promises.
+>
+> **Don't rely on it.** If losing the car matters, note the street, take a photo, or use a maps app.
+
 ## What it does
 
 - tap **I parked here** and the spot is saved (latitude, longitude, time)
